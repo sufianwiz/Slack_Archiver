@@ -1,0 +1,78 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Slack Archive</title>
+<link rel="stylesheet" href="assets/app.css">
+<script src="assets/emoji.js"></script>
+<script src="data/meta.js"></script>
+</head>
+<body>
+<div id="app">
+  <header id="topbar">
+    <button id="menu-btn" class="icon-btn" title="Conversations" aria-label="Show conversations">&#9776;</button>
+    <form id="search-form" role="search">
+      <input id="search" type="search" autocomplete="off" spellcheck="false"
+             placeholder="Search messages   (try  from:name  in:channel  &quot;exact phrase&quot;)">
+    </form>
+  </header>
+
+  <nav id="sidebar">
+    <div id="workspace">
+      <div id="workspace-name"></div>
+      <div id="workspace-sub"></div>
+    </div>
+    <div id="nav-lists"></div>
+    <div id="sidebar-foot">
+      <button id="theme-btn" class="link-btn" title="Switch light / dark">Theme: auto</button>
+    </div>
+  </nav>
+
+  <main id="main">
+    <div id="channel-header">
+      <div class="ch-title-wrap">
+        <h1 id="ch-title"></h1>
+        <div id="ch-topic"></div>
+      </div>
+      <div class="ch-tools">
+        <span id="ch-stats"></span>
+        <label class="date-jump" title="Jump to a date">
+          <span>Jump to</span>
+          <input id="date-jump" type="date">
+        </label>
+      </div>
+    </div>
+    <div id="scroller" class="scroller">
+      <div id="msg-list"></div>
+    </div>
+    <div id="day-float" hidden></div>
+    <button id="latest-btn" hidden>Jump to latest &darr;</button>
+    <div id="search-view" class="scroller" hidden></div>
+  </main>
+
+  <aside id="thread" hidden>
+    <div class="thread-head">
+      <div><strong>Thread</strong> <span id="thread-ch"></span></div>
+      <button id="thread-close" class="icon-btn" title="Close thread" aria-label="Close thread">&times;</button>
+    </div>
+    <div id="thread-body" class="scroller"></div>
+  </aside>
+</div>
+
+<div id="lightbox" hidden>
+  <div class="lb-bar">
+    <span id="lb-name"></span>
+    <span class="lb-actions">
+      <a id="lb-open" target="_blank" rel="noopener">Open original</a>
+      <button id="lb-close" class="icon-btn" aria-label="Close">&times;</button>
+    </span>
+  </div>
+  <button class="lb-nav" id="lb-prev" aria-label="Previous image">&#8249;</button>
+  <img id="lb-img" alt="">
+  <button class="lb-nav" id="lb-next" aria-label="Next image">&#8250;</button>
+</div>
+
+<script src="assets/app.js"></script>
+</body>
+</html>

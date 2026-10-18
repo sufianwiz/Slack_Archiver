@@ -1,0 +1,5 @@
+# Keep launchers working after download/clone on any OS
+* text=auto
+*.bat     text eol=crlf
+*.command text eol=lf
+*.py      text eol=lf
