@@ -1,5 +1,7 @@
 # Slack Archiver
 
+![Slack Archiver: your Slack messages, saved on your computer](docs/social-preview.png)
+
 Save a private copy of your Slack messages on your own computer: every channel you're in, your direct
 messages, thread replies, and attachments (photos, PDFs, files). You get:
 
