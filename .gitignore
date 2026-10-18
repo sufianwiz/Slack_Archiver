@@ -1,0 +1,6 @@
+# The app's private Python environment (created automatically by the start files)
+.venv/
+__pycache__/
+# Never share tokens
+.env
+settings.json
