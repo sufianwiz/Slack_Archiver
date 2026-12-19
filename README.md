@@ -5,8 +5,7 @@
 Save a private copy of your Slack messages on your own computer: every channel you're in, your direct
 messages, thread replies, and attachments (photos, PDFs, files). You get:
 
-- **An offline viewer** that looks like Slack and opens in any web browser. No internet or Slack login needed,
-  so it keeps working even after you leave the job.
+- **An offline viewer** that looks like Slack and opens in any web browser. No internet or Slack login needed.
 - **Search** across everything.
 - **Updates**: run it again any time and it only fetches what's new.
 
@@ -55,8 +54,7 @@ everything the app's window needs.)
 
 ## 2. Get your Slack token (one time)
 
-A *token* is a long password-like code that lets Slack Archiver read your messages. You make one by creating a
-small private "app" in Slack. It sounds technical, but it's just filling in a form.
+A *token* is a long password-like code that gives Slack Archiver, or any third-party app, permission to read your messages. You make one by creating a small private "app" in Slack. 
 
 1. Open **https://api.slack.com/apps** in your browser and sign in to Slack if asked.
 2. Click **Create New App** → **From a manifest**.
@@ -92,7 +90,7 @@ small private "app" in Slack. It sounds technical, but it's just filling in a fo
 8. Back on the **OAuth & Permissions** page you'll now see **User OAuth Token**. It starts with `xoxp-`.
    Click **Copy**.
 
-That's your token. Keep this page open, or come back to it any time to copy the token again.
+That's your token - be sure to keep it private.
 
 <details>
 <summary>Prefer to add the permissions by hand instead of pasting the manifest?</summary>
@@ -121,7 +119,7 @@ account can see.
 
 1. **Download Slack Archiver:** on this project's GitHub page, click the green **Code** button →
    **Download ZIP**. Open the downloaded ZIP and drag the folder inside it somewhere permanent, for example
-   into **Documents** (on Windows, use **Extract All** — don't run it from inside the ZIP).
+   onto your **Desktop** (on Windows, use **Extract All** — don't run it from inside the ZIP).
 2. Open it and double-click:
    - **Windows:** `Start Slack Archiver (Windows).bat`
    - **Mac:** `Start Slack Archiver (Mac).command`
@@ -133,7 +131,8 @@ account can see.
 
 3. In the Slack Archiver window:
    - **Box 1:** paste your token (click **Paste**, or click in the box and press Ctrl+V / ⌘V).
-     Leave **Remember on this computer** ticked so you don't have to paste it again next time.
+     Leave **Remember on this computer** ticked only if you are using your own PC. This saves you from retrieving your token
+     again next time from **https://api.slack.com/apps**.
    - **Box 2:** click **Browse…** and choose (or create) a folder for your archive, for example
      `Documents\Slack Archive`. Everything goes into this folder.
    - **Options:** the defaults are fine. Untick **Download attachments** if you're short on disk space
@@ -142,9 +141,9 @@ account can see.
 
 The log at the bottom shows what's happening. The first archive can take anywhere from a few minutes to a few
 hours on a big workspace, because Slack only lets apps download so fast. You can keep using your computer.
-If you need to stop, click **Stop** (or just close the window); nothing is lost, and the next run continues.
+If you need to stop, click **Stop** (or just close the window); nothing is lost, and the next run continues from where it left off.
 
-When it says **Finished**, you're done.
+When it says **Finished**, your archive is ready to view!
 
 ---
 
@@ -154,7 +153,7 @@ Click **Open viewer** in the Slack Archiver window. Or, in your archive folder, 
 **`Open Slack Archive.html`**. It opens in your web browser.
 
 What you can do in the viewer:
-- Browse channels, DMs and group DMs in the sidebar, just like Slack.
+- Browse channels, DMs, and group DMs in the sidebar, just like Slack.
 - Click "replies" to open a thread.
 - Click photos to see them full size (arrow keys move between photos). Videos and audio play inline;
   PDFs and other files open from their cards.
@@ -170,19 +169,17 @@ The viewer works without internet. If you copy or move your archive (to a USB dr
 ## 5. Updating later
 
 Double-click the Start file again. Your token and folder are already filled in, and the button now says
-**Update archive**. Click it. Only new messages, new thread replies and new attachments are downloaded, so
+**Update archive**. Click it. Only new messages, new thread replies, and new attachments are downloaded, so
 updates are usually quick. The viewer is rebuilt automatically.
 
-Do this as often as you like: weekly, monthly, or before you leave a job.
+Do this as often as you like: daily, weekly, or monthly.
 
 A few things to know:
 - **Edits** to old messages aren't picked up by a normal update. To refresh everything, tick
-  **Re-download everything** once (slow).
+  **Re-download everything** (slow).
 - **Deleted messages** stay in your archive if they were archived before being deleted.
 - **One workspace per folder.** If you're in several Slack workspaces, make a token for each one and use a
   different archive folder for each. (The app refuses to mix two workspaces in one folder.)
-- **Leaving the company?** Run a final update *before* your last day — your token stops working when your
-  account is deactivated. Your archive and viewer keep working forever.
 
 ---
 
@@ -224,7 +221,7 @@ Terminal, press Return), type `chmod +x ` (with a space at the end), drag the `.
 window, and press Return. Then double-click it again.
 
 **"Installing packages failed"**
-Check your internet connection. Company networks sometimes block Python downloads; try from home.
+Check your internet connection. Some networks may block Python downloads; try again on your home network.
 If it keeps failing, delete the `.venv` folder inside `Slack_Archiver` and try again.
 
 **"Slack doesn't recognise this token" (invalid_auth)**
@@ -234,7 +231,7 @@ check there are no extra spaces.
 
 **"This token has been revoked" / "expired"**
 The app was removed or reinstalled. Go to **OAuth & Permissions**, click **Reinstall to Workspace**, and copy
-the new token. If it keeps expiring, make sure **token rotation** is off for the app (it's off if you used the
+the new token. If it keeps expiring, make sure **token rotation** is off for the app (it should be off if you used the
 manifest above).
 
 **"The token is missing a permission (scope)" / "missing_scope"**
@@ -242,7 +239,7 @@ Go to **OAuth & Permissions** → **User Token Scopes**, add any of the 10 scope
 click **Reinstall to Workspace** at the top, then copy the new token and paste it into the app.
 
 **"Slack returned a sign-in page instead of the file"**
-Messages were saved, but attachments need the `files:read` scope. Add it as described just above.
+Messages were saved, but attachments need the `files:read` scope. Add it as described above.
 
 **"Request to Install" / my company requires approval**
 Your workspace admins must approve new apps. Click **Request to Install**, add a short note (for example
@@ -256,7 +253,7 @@ Usually ones you've left or no longer have access to. Everything else is still a
 On Slack's free plan, older messages are hidden from apps as well as from you.
 
 **It's very slow**
-That's Slack's speed limit, not your computer. Leave it running; you can click Stop and continue later.
+That's likely Slack's speed limit, not your computer. Leave it running; you can click Stop and continue later.
 
 **The window doesn't open (Windows), or it opens and closes immediately**
 Open the `Slack_Archiver` folder, click the address bar, type `cmd`, press Return, and run:
@@ -265,7 +262,7 @@ Open the `Slack_Archiver` folder, click the address bar, type `cmd`, press Retur
 .venv\Scripts\python.exe slack_archiver_gui.py
 ```
 
-Any error appears in that window. If it says something about **tkinter** or **Tk**, re-run the python.org
+Any error will appear in that window. If it says something about **tkinter** or **Tk**, re-run the python.org
 installer, choose **Modify**, and make sure **tcl/tk and IDLE** is ticked.
 
 **"This folder already holds an archive of a different workspace"**
@@ -285,7 +282,7 @@ Your archive folder/
 ├── Open Slack Archive.html     double-click to open the viewer
 ├── Viewer/                     the offline viewer (rebuilt after each update)
 └── Database/
-    ├── slack_archive.db        SQLite database with every message, channel and user
+    ├── slack_archive.db        SQLite database with every message, channel, and user
     ├── files/YYYY-MM/...       downloaded attachments
     └── sync.log                log of every run
 ```
@@ -318,11 +315,11 @@ Open `Database/slack_archive.db` in any SQLite tool (for example [DB Browser for
 |---------------------|----------|
 | `messages_readable` | Easiest place to start: date, channel, author name, text |
 | `messages`          | Every message, plus the full raw JSON from Slack in `raw_json` |
-| `messages_fts`      | Full-text index over message text, attachment text and file names |
+| `messages_fts`      | Full-text index over message text, attachment text, and file names |
 | `files`             | One row per attachment per message; `local_path` is relative to `Database/`; `download_status` is `ok`, `skipped: <why>` or `error: <why>` |
 | `channels`, `users` | Lookup tables |
 | `sync_state`        | Per-conversation progress, and why any conversation was skipped |
-| `meta`              | Workspace name, URL and who it was archived as |
+| `meta`              | Workspace name, URL, and who it was archived as |
 
 ```sql
 SELECT r.posted_at, r.channel, r.author, r.text
