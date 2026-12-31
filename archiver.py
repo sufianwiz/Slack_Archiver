@@ -555,8 +555,73 @@ def can_read_files(client, file_id):
     return True
 
 
+def is_whole_file(url, token, size):
+    """Whether a copy of this size is all there is. The size Slack lists can be off, so this asks the file server."""
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    with DOWNLOADER.open(request, timeout=120) as resp:
+        return resp.headers.get("Content-Length") == str(size)
+
+
+def refetch_cut_off_files(client, conn, paths, should_stop=_never_stop, progress=_no_progress):
+    """
+    Before downloads were checked, one that was cut off could be saved as if it were complete. Look for those once per
+    archive and fetch them again. Until that works the old copy stays, and the next update tries again.
+    """
+    known = get_meta(conn, "cut_off_files")
+    if known is not None:
+        waiting = json.loads(known)
+    else:
+        waiting = []
+        for file_id, size, local_path in conn.execute(
+                "SELECT id, MAX(size), MAX(local_path) FROM files WHERE download_status = 'ok' GROUP BY id"):
+            with contextlib.suppress(OSError, TypeError):  # not on disk any more, or Slack gave no size
+                if os.path.getsize(os.path.join(paths.db_dir, local_path)) < size:
+                    waiting.append(file_id)
+
+    total, repaired, gone = len(waiting), 0, 0
+    for i, file_id in enumerate(list(waiting)):
+        if should_stop():
+            break
+        progress("Checking earlier attachments", i, total)
+        row = conn.execute("SELECT raw_json, local_path FROM files WHERE id = ? AND download_status = 'ok'", (file_id,)).fetchone()
+        try:
+            f = json.loads(row[0])
+            url, dest = f.get("url_private_download") or f["url_private"], os.path.join(paths.db_dir, row[1])
+            if not is_whole_file(url, client.token, os.path.getsize(dest)):
+                http_download(url, client.token, dest, f.get("mimetype"))
+                repaired += 1
+                for made_from_it in (f"thumbs/{file_id}.webp", f"emails/{file_id}.html"):
+                    with contextlib.suppress(OSError):
+                        os.remove(os.path.join(paths.viewer_dir, made_from_it))
+        except (TypeError, KeyError, FileNotFoundError):
+            pass  # nothing here to repair any more
+        except MissingFilesScope:
+            if can_read_files(client, file_id):
+                continue  # it's only this file
+            break
+        except (urllib.error.URLError, http.client.HTTPException, OSError, RuntimeError) as e:
+            code = getattr(e, "code", None)
+            if code == 429:  # too many requests: the rest can wait for the next update
+                break
+            if code not in (404, 410):
+                continue
+            gone += 1
+        waiting.remove(file_id)
+    set_meta(conn, "cut_off_files", json.dumps(waiting))
+    conn.commit()
+    if repaired:
+        log.info("Attachments: fetched %d again that an earlier version had saved incomplete", repaired)
+    if gone:
+        log.warning("Attachments: %d saved incomplete by an earlier version are no longer in Slack, so the incomplete copies stay", gone)
+    if should_stop():
+        raise Cancelled()
+    if waiting:
+        log.info("Attachments: %d older ones may be incomplete and will be checked again next time", len(waiting))
+
+
 def download_files(client, conn, paths, should_stop=_never_stop, progress=_no_progress):
     """Download every attachment not yet saved. Safe to interrupt; unfinished files are retried next sync."""
+    refetch_cut_off_files(client, conn, paths, should_stop, progress)
     token = client.token
     # A file already downloaded but re-shared in another message: point the new row at the existing copy.
     conn.execute(
