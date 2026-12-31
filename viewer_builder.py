@@ -28,6 +28,7 @@ from collections import defaultdict
 from concurrent.futures import ThreadPoolExecutor
 from datetime import datetime
 
+import PIL
 from PIL import Image, ImageOps
 
 from archiver import SSL_CONTEXT, ArchiveError
@@ -38,6 +39,11 @@ log = logging.getLogger("slack_archiver")
 
 THUMB_MAX = 720  # px; displayed at up to 360px so they stay sharp on high-DPI screens
 WEB_IMAGE_TYPES = {"image/jpeg", "image/png", "image/webp", "image/gif", "image/bmp"}
+# The only formats opened, whatever a file claims to be. Pillow goes by the contents, and a file made to look like a
+# picture could otherwise reach decoders for rare formats that have had serious security holes.
+IMAGE_FORMATS = ("JPEG", "PNG", "WEBP", "GIF", "BMP")
+# Shrinking a JPEG while decoding it is faster, but not safe with a crafted file before Pillow 13 (CVE-2026-112403).
+FAST_JPEG = int(PIL.__version__.split(".")[0]) >= 13
 
 # Keys kept from Slack's legacy "attachments" (link previews, shared messages, integrations)
 ATTACHMENT_KEYS = ["color", "pretext", "author_name", "author_link", "title", "title_link", "text", "fields",
@@ -59,7 +65,7 @@ def url_ext(url, default=".png"):
 
 def fetch_all(jobs, label):
     """jobs: {url: dest_path}. Downloads the ones not on disk yet; failures fall back to initials in the viewer."""
-    todo = {u: d for u, d in jobs.items() if not os.path.exists(d)}
+    todo = {u: d for u, d in jobs.items() if u.startswith("https://") and not os.path.exists(d)}
     if not todo:
         return
 
@@ -79,8 +85,9 @@ def fetch_all(jobs, label):
 
 
 def make_thumb(src, dest):
-    with Image.open(src) as im:
-        im.draft("RGB", (THUMB_MAX, THUMB_MAX))  # fast downscaled decode for JPEGs
+    with Image.open(src, formats=IMAGE_FORMATS) as im:
+        if FAST_JPEG:
+            im.draft("RGB", (THUMB_MAX, THUMB_MAX))
         im = ImageOps.exif_transpose(im)        # phone photos: respect rotation
         im.thumbnail((THUMB_MAX, THUMB_MAX))
         if im.mode not in ("RGB", "RGBA"):
@@ -96,7 +103,7 @@ def image_info(paths, file_id, local_path, mimetype):
         return None
     try:
         if mimetype == "image/gif":  # keep animation: show the original
-            with Image.open(src) as im:
+            with Image.open(src, formats=IMAGE_FORMATS) as im:
                 return viewer_url(local_path), im.width, im.height
         thumb = os.path.join(paths.viewer_dir, "thumbs", f"{file_id}.webp")
         if not os.path.exists(thumb):
@@ -290,6 +297,7 @@ def _build(paths, conn, VIEWER_DIR, DATA_DIR, CHANNEL_DIR, THUMB_DIR, EMAIL_DIR)
                 r["r"] = replies[r["ts"]]
         for thread_ts, reps in replies.items():  # replies whose parent is gone: keep them visible
             if thread_ts not in parents:
+                top = [r for r in top if r.get("bc") != thread_ts]  # or one also sent to the channel would show twice
                 top.extend(dict(r, op=1) for r in reps)
         top.sort(key=lambda r: float(r["ts"]))
 

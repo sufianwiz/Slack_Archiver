@@ -17,8 +17,8 @@
     set(k, v) { try { localStorage.setItem(k, v); } catch { /* private mode etc. */ } },
   };
 
-  if (!META) {
-    document.body.innerHTML = '<div class="empty-state">No archive data found.<br>Open Slack Archiver, click <b>Update archive</b>, then reload this page.</div>';
+  if (!META || !META.channels.length) {
+    document.body.innerHTML = '<div class="empty-state">' + (META ? 'No messages have been archived yet.' : 'No archive data found.') + '<br>Open Slack Archiver, click <b>Update archive</b>, then reload this page.</div>';
     return;
   }
 
@@ -464,8 +464,9 @@
     $('#ch-topic').innerHTML = sub ? fmt(sub) : '';
     $('#ch-stats').textContent = `${c.count.toLocaleString()} messages · since ${dtMonthYear.format(new Date(c.first * 1000))}`;
     const dj = $('#date-jump');
-    dj.min = new Date(c.first * 1000).toISOString().slice(0, 10);
-    dj.max = new Date(c.last * 1000).toISOString().slice(0, 10);
+    const day = t => { const d = new Date(t * 1000); return new Date(d - d.getTimezoneOffset() * 60000).toISOString().slice(0, 10); };  // local, not UTC
+    dj.min = day(c.first);
+    dj.max = day(c.last);
     dj.value = '';
   }
 
