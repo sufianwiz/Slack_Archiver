@@ -48,7 +48,8 @@ Slack Archiver runs on Python, a free program.
 3. When it finishes, a Finder window may open; you can close it.
 
 (Please use the python.org installer even if you already have Python from somewhere else; it includes
-everything the app's window needs.)
+everything the app's window needs. Python 3.9 and 3.10 also work, but 3.11 or newer is safer: the app opens your
+pictures with Pillow, and Pillow's latest security fixes need it.)
 
 ---
 
@@ -175,11 +176,27 @@ updates are usually quick. The viewer is rebuilt automatically.
 Do this as often as you like: daily, weekly, or monthly.
 
 A few things to know:
-- **Edits** to old messages aren't picked up by a normal update. To refresh everything, tick
-  **Re-download everything** (slow).
+- **Edits** to old messages aren't picked up by a normal update, and neither are new **replies** to messages
+  more than 30 days old. To refresh everything, tick **Re-download everything** (slow).
 - **Deleted messages** stay in your archive if they were archived before being deleted.
 - **One workspace per folder.** If you're in several Slack workspaces, make a token for each one and use a
   different archive folder for each. (The app refuses to mix two workspaces in one folder.)
+
+### Getting a newer version of Slack Archiver
+
+1. Close Slack Archiver, then download the new version as in
+   [section 3](#3-open-slack-archiver-and-make-your-first-archive), step 1.
+2. Use the new folder from now on. Don't copy the new files over the old ones: the app would keep using the older
+   packages in the old folder's `.venv`.
+3. Start it and click **Update archive**. Your archive folder is already filled in, and so is your token if you
+   let the app remember it.
+
+Once that works, you can delete the old folder, as long as your archive isn't inside it.
+
+**If your archive is from before December 31, 2026:** earlier versions could miss replies to messages that had none
+when they were archived, and could save an attachment incomplete if the connection dropped. The first update with
+the new version fetches incomplete attachments again. To recover missed replies on messages more than 30 days old,
+run it once with **Re-download everything** ticked.
 
 ---
 
@@ -240,6 +257,10 @@ click **Reinstall to Workspace** at the top, then copy the new token and paste i
 
 **"Slack returned a sign-in page instead of the file"**
 Messages were saved, but attachments need the `files:read` scope. Add it as described above.
+
+**"Slack sent a web page instead of the file"**
+This is about that one attachment, not your token. Each update tries it again. If it keeps failing, check that the
+file still opens in Slack.
 
 **"Request to Install" / my company requires approval**
 Your workspace admins must approve new apps. Click **Request to Install**, add a short note (for example
@@ -304,8 +325,8 @@ python archiver.py viewer --out FOLDER
 
 `--token` can be left out if the window has saved one, or if the `SLACK_TOKEN` environment variable is set.
 `--out` can be left out to use the folder last chosen in the window. Updates are incremental: each
-conversation remembers the newest message already saved, and threads from the last 30 days
-(`--thread-lookback-days`) are re-checked for new replies. You can schedule `sync` with Task Scheduler or cron.
+conversation remembers the newest message already saved, and messages from the last 30 days
+(`--thread-lookback-days`) are checked again for new replies. You can schedule `sync` with Task Scheduler or cron.
 
 ### Using the database directly
 
