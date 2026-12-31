@@ -40,8 +40,9 @@ def save(data):
     os.makedirs(settings_dir(), exist_ok=True)
     path = settings_path()
     tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as f:
+    # Readable only by you, from before the token is written to it.
+    with open(tmp, "w", encoding="utf-8", opener=lambda p, flags: os.open(p, flags, 0o600)) as f:
+        if sys.platform != "win32":
+            os.chmod(tmp, 0o600)  # in case an old .tmp file was left behind
         json.dump(data, f, indent=2)
     os.replace(tmp, path)
-    if sys.platform != "win32":
-        os.chmod(path, 0o600)  # readable only by you

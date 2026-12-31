@@ -137,7 +137,8 @@ def build(paths):
     shutil.copyfile(os.path.join(TEMPLATE_DIR, "index.html"), os.path.join(VIEWER_DIR, "index.html"))
     shutil.copytree(os.path.join(TEMPLATE_DIR, "assets"), os.path.join(VIEWER_DIR, "assets"), dirs_exist_ok=True)
 
-    conn = sqlite3.connect(f"file:{paths.db}?mode=ro", uri=True)
+    # Quoted, or a folder name containing #, ? or % would be cut short or misread.
+    conn = sqlite3.connect("file:" + urllib.parse.quote(paths.db, safe="") + "?mode=ro", uri=True)
     try:
         _build(paths, conn, VIEWER_DIR, DATA_DIR, CHANNEL_DIR, THUMB_DIR, EMAIL_DIR)
     finally:
@@ -171,17 +172,20 @@ def _build(paths, conn, VIEWER_DIR, DATA_DIR, CHANNEL_DIR, THUMB_DIR, EMAIL_DIR)
 
     # ---- attachments: local copies, thumbnails, dimensions
     files = {}
-    rows = conn.execute("SELECT id, raw_json, local_path, download_status FROM files GROUP BY id").fetchall()
-    images = [(fid, lp, json.loads(raw).get("mimetype")) for fid, raw, lp, st in rows
-              if st == "ok" and lp and json.loads(raw).get("mimetype") in WEB_IMAGE_TYPES]
+    # A file shared in several messages has a row for each; MAX picks the downloaded one, else one with a reason.
+    rows = [(fid, json.loads(raw), lp, st) for fid, raw, lp, st, _ in conn.execute(
+        """SELECT id, raw_json, local_path, download_status,
+                  MAX(CASE WHEN download_status = 'ok' THEN 2 WHEN download_status IS NOT NULL THEN 1 ELSE 0 END)
+           FROM files GROUP BY id""")]
+    images = [(fid, lp, f.get("mimetype")) for fid, f, lp, st in rows
+              if st == "ok" and lp and f.get("mimetype") in WEB_IMAGE_TYPES]
     new_thumbs = sum(1 for fid, _, mt in images if mt != "image/gif" and not os.path.exists(os.path.join(THUMB_DIR, f"{fid}.webp")))
     if new_thumbs:
         log.info("  making %d image thumbnails (the first build can take a few minutes)...", new_thumbs)
     with ThreadPoolExecutor(min(8, os.cpu_count() or 4)) as pool:
         img_info = dict(zip([fid for fid, _, _ in images], pool.map(lambda a: image_info(paths, *a), images)))
 
-    for fid, raw, local_path, status in rows:
-        f = json.loads(raw)
+    for fid, f, local_path, status in rows:
         rec = {"i": fid, "n": f.get("title") or f.get("name") or "file", "s": f.get("size"),
                "m": f.get("mimetype"), "pt": f.get("pretty_type")}
         if status == "ok" and local_path:

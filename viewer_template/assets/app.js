@@ -1,4 +1,4 @@
-/* Offline Slack archive viewer. Data comes from data/meta.js and data/ch/<id>.js (built by build_viewer.py). */
+/* Offline Slack archive viewer. Data comes from data/meta.js and data/ch/<id>.js (built by viewer_builder.py). */
 (() => {
   'use strict';
 
@@ -18,7 +18,7 @@
   };
 
   if (!META) {
-    document.body.innerHTML = '<div class="empty-state">No archive data found.<br>Run <code>python build_viewer.py</code> in the archive folder, then reload this page.</div>';
+    document.body.innerHTML = '<div class="empty-state">No archive data found.<br>Open Slack Archiver, click <b>Update archive</b>, then reload this page.</div>';
     return;
   }
 
@@ -437,6 +437,7 @@
   const scroller = $('#scroller');
   const list = $('#msg-list');
   const view = { id: null, data: null, start: 0, end: 0 };
+  let turn = 0;  // goes up on every navigation, so a slow load can tell the reader has moved on
 
   function renderRange(from, to) {
     const msgs = view.data.msgs;
@@ -469,17 +470,21 @@
   }
 
   async function showChannel(id, focusTs) {
+    const mine = turn;
     const c = CH[id];
     if (!c) return showChannel(defaultChannel());
     showMode('channel');
     if (view.id === id && !focusTs) { markActive(id); return; }
     if (view.id !== id) {
       closeThread(true);
+      view.id = view.data = null;
+      updateLatestBtn();
       list.innerHTML = '<div class="empty-state">Loading…</div>';
       setHeader(c);
       markActive(id);
     }
     const data = await loadChannel(id);
+    if (mine !== turn) return;
     view.id = id;
     view.data = data;
     store.set('sa-last', id);
@@ -690,7 +695,9 @@
     }
     const chans = CHANNELS.filter(c => !into.length || into.some(n => chLabel(c).toLowerCase().includes(n)));
     searchView.innerHTML = `<div class="empty-state">Searching ${chans.length} conversations…</div>`;
+    const mine = turn;
     await Promise.all(chans.map(c => loadChannel(c.id).catch(() => null)));
+    if (mine !== turn) return;
 
     const hits = [];
     let total = 0;
@@ -826,6 +833,7 @@
   }
 
   async function route() {
+    const mine = ++turn;
     const parts = location.hash.replace(/^#\/?/, '').split('/');
     try {
       if (parts[0] === 'search' && parts[1]) return await runSearch(decodeURIComponent(parts.slice(1).join('/')));
@@ -835,13 +843,15 @@
         if (kind === 't') {
           const sameChannel = view.id === id && searchView.hidden;
           await showChannel(id, sameChannel ? undefined : a);
+          if (mine !== turn) return;
           return await openThread(id, a, b);
         }
         return await showChannel(id);
       }
       await showChannel(defaultChannel());
     } catch (err) {
-      list.innerHTML = `<div class="empty-state">${esc(err.message)}<br>Try running <code>python build_viewer.py</code> again.</div>`;
+      if (mine !== turn) return;
+      list.innerHTML = `<div class="empty-state">${esc(err.message)}<br>Open Slack Archiver, click <b>Update archive</b>, then reload this page.</div>`;
     }
   }
 
