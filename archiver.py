@@ -24,6 +24,8 @@ Inside the output folder:
 """
 
 import argparse
+import contextlib
+import http.client
 import json
 import logging
 import os
@@ -34,6 +36,7 @@ import ssl
 import sys
 import time
 import urllib.error
+import urllib.parse
 import urllib.request
 from contextlib import contextmanager
 from datetime import datetime
@@ -332,6 +335,7 @@ def save_message(conn, channel_id, msg):
             thread_ts = excluded.thread_ts, user_id = excluded.user_id, username = excluded.username,
             subtype = excluded.subtype, text = excluded.text, search_text = excluded.search_text,
             reply_count = excluded.reply_count, edited_ts = excluded.edited_ts, raw_json = excluded.raw_json
+        WHERE excluded.subtype IS NOT 'tombstone'  -- deleted in Slack since: keep the archived copy
         """,
         (
             channel_id, ts, msg.get("thread_ts"), msg.get("user") or msg.get("bot_id"), username,
@@ -350,9 +354,11 @@ def save_message(conn, channel_id, msg):
             ON CONFLICT (id, channel_id, message_ts) DO UPDATE SET
                 name = excluded.name, title = excluded.title, mimetype = excluded.mimetype, size = excluded.size,
                 url_private = excluded.url_private, permalink = excluded.permalink, raw_json = excluded.raw_json
+            WHERE ? OR files.download_status IS NOT 'ok'  -- keep a saved file's details once Slack deletes or hides it
             """,
             (f["id"], channel_id, ts, f.get("name"), f.get("title"), f.get("mimetype"), f.get("size"),
-             f.get("url_private"), f.get("permalink"), json.dumps(f, ensure_ascii=False)),
+             f.get("url_private"), f.get("permalink"), json.dumps(f, ensure_ascii=False),
+             f.get("mode") not in ("tombstone", "hidden_by_limit")),
         )
 
 
@@ -429,38 +435,30 @@ def sync_thread(client, conn, channel_id, thread_ts):
 def sync_channel(client, conn, channel_id, full, thread_lookback_days, should_stop=_never_stop):
     state = conn.execute("SELECT latest_ts FROM sync_state WHERE channel_id = ?", (channel_id,)).fetchone()
     previous_latest = state[0] if state else None
-    oldest = "0" if (full or not previous_latest) else previous_latest
+    everything = full or not previous_latest
+    oldest = "0" if everything else previous_latest
+    if not everything and thread_lookback_days > 0:
+        # A new reply doesn't show up in history; it only changes the message it answers. So read recent history
+        # again to find threads with replies, including messages that had none last time.
+        oldest = min(previous_latest, f"{time.time() - thread_lookback_days * 86400:.6f}", key=float)
+
+    def save_point():
+        # Stopping mid-channel is safe: sync_state isn't advanced, so the next run redoes this channel.
+        conn.commit()
+        if should_stop():
+            raise Cancelled()
 
     newest_seen = previous_latest
-    threads_done = set()
-
     for page in paginate(client.conversations_history, "messages", channel=channel_id, oldest=oldest):
         for msg in page:
-            save_message(conn, channel_id, msg)
+            if everything or float(msg["ts"]) > float(previous_latest):
+                save_message(conn, channel_id, msg)
             if newest_seen is None or float(msg["ts"]) > float(newest_seen):
                 newest_seen = msg["ts"]
             if is_thread_parent(msg):
                 sync_thread(client, conn, channel_id, msg["ts"])
-                threads_done.add(msg["ts"])
-        conn.commit()
-        # Stopping mid-channel is safe: sync_state isn't advanced, so the next run redoes this channel.
-        if should_stop():
-            raise Cancelled()
-
-    # New replies to older threads don't show up in history, so re-check recent threads.
-    if previous_latest and not full and thread_lookback_days > 0:
-        cutoff = time.time() - thread_lookback_days * 86400
-        recent_parents = conn.execute(
-            """
-            SELECT ts FROM messages
-            WHERE channel_id = ? AND reply_count > 0 AND thread_ts = ts AND CAST(ts AS REAL) >= ?
-            """,
-            (channel_id, cutoff),
-        ).fetchall()
-        for (ts,) in recent_parents:
-            if ts not in threads_done:
-                sync_thread(client, conn, channel_id, ts)
-        conn.commit()
+                save_point()
+        save_point()
 
     conn.execute(
         "INSERT OR REPLACE INTO sync_state (channel_id, latest_ts, last_synced_at, status) VALUES (?, ?, ?, 'ok')",
@@ -478,24 +476,56 @@ class MissingFilesScope(Exception):
 def safe_filename(name, limit=120):
     name = re.sub(r'[<>:"/\\|?*\x00-\x1f]', "_", name or "file").strip(" .") or "file"
     stem, ext = os.path.splitext(name)
-    return stem[: limit - len(ext)] + ext
+    if len(ext) > 20:  # just a dot somewhere in a long name, not a file type
+        stem, ext = name, ""
+    return (stem[: limit - len(ext)] + ext).rstrip(" .")
+
+
+class TokenStaysWithSlack(urllib.request.HTTPRedirectHandler):
+    """Python resends the token wherever a download redirects to; drop it if that isn't Slack."""
+
+    def redirect_request(self, req, fp, code, msg, headers, newurl):
+        new = super().redirect_request(req, fp, code, msg, headers, newurl)
+        if new is not None:
+            old_url, new_url = urllib.parse.urlsplit(req.full_url), urllib.parse.urlsplit(newurl)
+            same_site = (old_url.scheme, old_url.netloc) == (new_url.scheme, new_url.netloc)
+            is_slack = new_url.scheme == "https" and ("." + (new_url.hostname or "")).endswith(".slack.com")
+            if not (same_site or is_slack):
+                new.remove_header("Authorization")
+        return new
+
+
+DOWNLOADER = urllib.request.build_opener(urllib.request.HTTPSHandler(context=SSL_CONTEXT), TokenStaysWithSlack())
 
 
 def http_download(url, token, dest, expected_mimetype=None):
     """Download a private Slack file to dest (via a .part file, so partial downloads never look finished)."""
+    tmp = dest + ".part"
+    try:
+        _download_with_retries(url, token, tmp, expected_mimetype)
+        os.replace(tmp, dest)
+        return os.path.getsize(dest)
+    finally:
+        with contextlib.suppress(OSError):  # already renamed if it worked
+            os.remove(tmp)
+
+
+def _download_with_retries(url, token, tmp, expected_mimetype):
     request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
     for attempt in range(6):
         try:
-            with urllib.request.urlopen(request, timeout=120, context=SSL_CONTEXT) as resp:
+            with DOWNLOADER.open(request, timeout=120) as resp:
                 ctype = resp.headers.get("Content-Type", "")
                 # Without files:read Slack answers with its HTML sign-in page instead of the file.
                 if "text/html" in ctype and not (expected_mimetype or "").startswith("text/html"):
                     raise MissingFilesScope()
-                tmp = dest + ".part"
                 with open(tmp, "wb") as out:
                     shutil.copyfileobj(resp, out, 1024 * 1024)
-            os.replace(tmp, dest)
-            return os.path.getsize(dest)
+                # Python doesn't complain when the connection drops early, so check the whole file came.
+                got, expected = os.path.getsize(tmp), resp.headers.get("Content-Length")
+                if expected and got != int(expected):
+                    raise ConnectionError(f"connection dropped after {got:,} of {int(expected):,} bytes")
+            return
         except urllib.error.HTTPError as e:
             if e.code == 429 or e.code >= 500:
                 wait = int(e.headers.get("Retry-After") or 10 * (attempt + 1))
@@ -503,7 +533,7 @@ def http_download(url, token, dest, expected_mimetype=None):
                 time.sleep(wait)
                 continue
             raise
-        except (urllib.error.URLError, TimeoutError, ConnectionError):
+        except (urllib.error.URLError, http.client.HTTPException, TimeoutError, ConnectionError):
             if attempt == 5:
                 raise
             time.sleep(10 * (attempt + 1))
@@ -514,8 +544,84 @@ def set_file_status(conn, file_id, status, local_path=None):
     conn.execute("UPDATE files SET download_status = ?, local_path = ? WHERE id = ?", (status, local_path, file_id))
 
 
+def can_read_files(client, file_id):
+    """files.info needs the same files:read scope as downloading, so it shows whether the token has it."""
+    try:
+        client.files_info(file=file_id)
+    except SlackApiError as e:
+        return e.response.get("error") != "missing_scope"
+    except OSError:  # network trouble says nothing about the token
+        pass
+    return True
+
+
+def is_whole_file(url, token, size):
+    """Whether a copy of this size is all there is. The size Slack lists can be off, so this asks the file server."""
+    request = urllib.request.Request(url, headers={"Authorization": f"Bearer {token}"})
+    with DOWNLOADER.open(request, timeout=120) as resp:
+        return resp.headers.get("Content-Length") == str(size)
+
+
+def refetch_cut_off_files(client, conn, paths, should_stop=_never_stop, progress=_no_progress):
+    """
+    Before downloads were checked, one that was cut off could be saved as if it were complete. Look for those once per
+    archive and fetch them again. Until that works the old copy stays, and the next update tries again.
+    """
+    known = get_meta(conn, "cut_off_files")
+    if known is not None:
+        waiting = json.loads(known)
+    else:
+        waiting = []
+        for file_id, size, local_path in conn.execute(
+                "SELECT id, MAX(size), MAX(local_path) FROM files WHERE download_status = 'ok' GROUP BY id"):
+            with contextlib.suppress(OSError, TypeError):  # not on disk any more, or Slack gave no size
+                if os.path.getsize(os.path.join(paths.db_dir, local_path)) < size:
+                    waiting.append(file_id)
+
+    total, repaired, gone = len(waiting), 0, 0
+    for i, file_id in enumerate(list(waiting)):
+        if should_stop():
+            break
+        progress("Checking earlier attachments", i, total)
+        row = conn.execute("SELECT raw_json, local_path FROM files WHERE id = ? AND download_status = 'ok'", (file_id,)).fetchone()
+        try:
+            f = json.loads(row[0])
+            url, dest = f.get("url_private_download") or f["url_private"], os.path.join(paths.db_dir, row[1])
+            if not is_whole_file(url, client.token, os.path.getsize(dest)):
+                http_download(url, client.token, dest, f.get("mimetype"))
+                repaired += 1
+                for made_from_it in (f"thumbs/{file_id}.webp", f"emails/{file_id}.html"):
+                    with contextlib.suppress(OSError):
+                        os.remove(os.path.join(paths.viewer_dir, made_from_it))
+        except (TypeError, KeyError, FileNotFoundError):
+            pass  # nothing here to repair any more
+        except MissingFilesScope:
+            if can_read_files(client, file_id):
+                continue  # it's only this file
+            break
+        except (urllib.error.URLError, http.client.HTTPException, OSError, RuntimeError) as e:
+            code = getattr(e, "code", None)
+            if code == 429:  # too many requests: the rest can wait for the next update
+                break
+            if code not in (404, 410):
+                continue
+            gone += 1
+        waiting.remove(file_id)
+    set_meta(conn, "cut_off_files", json.dumps(waiting))
+    conn.commit()
+    if repaired:
+        log.info("Attachments: fetched %d again that an earlier version had saved incomplete", repaired)
+    if gone:
+        log.warning("Attachments: %d saved incomplete by an earlier version are no longer in Slack, so the incomplete copies stay", gone)
+    if should_stop():
+        raise Cancelled()
+    if waiting:
+        log.info("Attachments: %d older ones may be incomplete and will be checked again next time", len(waiting))
+
+
 def download_files(client, conn, paths, should_stop=_never_stop, progress=_no_progress):
     """Download every attachment not yet saved. Safe to interrupt; unfinished files are retried next sync."""
+    refetch_cut_off_files(client, conn, paths, should_stop, progress)
     token = client.token
     # A file already downloaded but re-shared in another message: point the new row at the existing copy.
     conn.execute(
@@ -578,12 +684,19 @@ def download_files(client, conn, paths, should_stop=_never_stop, progress=_no_pr
             set_file_status(conn, file_id, "ok", rel_path)
             done += 1
         except MissingFilesScope:
+            if can_read_files(client, file_id):  # the token is fine; it's only this file
+                set_file_status(conn, file_id, "error: Slack sent a web page instead of the file")
+                conn.commit()
+                failed += 1
+                log.warning("    could not download %s (%s): Slack sent a web page instead of the file",
+                            file_id, f.get("name"))
+                continue
             conn.commit()
             log.error("Slack returned a sign-in page instead of the file. The token is missing the files:read "
                       "scope: add it under 'OAuth & Permissions', click 'Reinstall to Workspace', and paste the new token. "
                       "Messages were archived fine; only attachments were skipped.")
             return
-        except (SlackApiError, urllib.error.URLError, OSError, RuntimeError) as e:
+        except (SlackApiError, urllib.error.URLError, http.client.HTTPException, OSError, RuntimeError) as e:
             detail = e.response.get("error") if isinstance(e, SlackApiError) else str(e)
             set_file_status(conn, file_id, f"error: {detail}")
             failed += 1

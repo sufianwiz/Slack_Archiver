@@ -58,6 +58,7 @@ class App:
         self.worker = None
         self.stop_event = threading.Event()
         self.started_at = None
+        self.refresh_job = None
 
         settings = app_settings.load()
         self.token = tk.StringVar(value=settings.get("token", ""))
@@ -75,7 +76,7 @@ class App:
         root.geometry("760x680")
         self._build_ui()
         self._refresh_buttons()
-        self.out_dir.trace_add("write", lambda *_: self._refresh_buttons())
+        self.out_dir.trace_add("write", lambda *_: self._refresh_soon())
         root.protocol("WM_DELETE_WINDOW", self.on_close)
         root.after(100, self._poll_queue)
 
@@ -203,6 +204,12 @@ class App:
                                                   "and click Update archive.")
         else:
             messagebox.showinfo("Slack Archiver", "There's no archive in this folder yet. Click 'Start archive' first.")
+
+    def _refresh_soon(self):
+        """Wait for a pause in typing, because checking a network folder on every keystroke makes the box stutter."""
+        if self.refresh_job:
+            self.root.after_cancel(self.refresh_job)
+        self.refresh_job = self.root.after(300, self._refresh_buttons)
 
     def _refresh_buttons(self):
         busy = self.worker is not None
@@ -355,7 +362,10 @@ class App:
                                   "Everything saved so far is kept; the next Update continues from there."):
             return
         self._save_settings()
+        self.stop_event.set()
         self.root.destroy()
+        if self.worker is not None:
+            self.worker.join(timeout=5)  # let it save what it has; the window is already gone
 
 
 def main():
