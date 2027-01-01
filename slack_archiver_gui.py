@@ -375,7 +375,8 @@ def main():
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
-    os.chdir(APP_DIR)
+    if not getattr(sys, "frozen", False):  # Slack Archiver.exe unpacks to a temporary folder; don't keep that one busy
+        os.chdir(APP_DIR)
     if APP_DIR not in sys.path:
         sys.path.insert(0, APP_DIR)
     root = tk.Tk()
