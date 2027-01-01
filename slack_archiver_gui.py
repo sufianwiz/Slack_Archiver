@@ -370,13 +370,13 @@ class App:
 
 def main():
     if sys.platform == "win32":
+        import ctypes
         try:  # crisp text on high-DPI screens
-            import ctypes
             ctypes.windll.shcore.SetProcessDpiAwareness(1)
         except Exception:
             pass
-    if not getattr(sys, "frozen", False):  # Slack Archiver.exe unpacks to a temporary folder; don't keep that one busy
-        os.chdir(APP_DIR)
+    packaged = getattr(sys, "frozen", False)  # running as Slack Archiver.exe, where APP_DIR is a temporary folder
+    os.chdir(os.path.dirname(sys.executable) if packaged else APP_DIR)
     if APP_DIR not in sys.path:
         sys.path.insert(0, APP_DIR)
     root = tk.Tk()
@@ -390,6 +390,8 @@ def main():
                                                "everything automatically, or run:\n\n"
                                                "    python -m pip install -r requirements.txt")
         return
+    if packaged:  # or programs opened from here could load DLLs from the temporary folder, and it couldn't be removed
+        ctypes.windll.kernel32.SetDllDirectoryW(None)
     App(root)
     root.mainloop()
 
