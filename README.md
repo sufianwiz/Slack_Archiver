@@ -34,6 +34,8 @@ No coding needed. Setup takes about 15 minutes the first time; after that, updat
 
 Slack Archiver runs on Python, a free program.
 
+**On Windows you can skip this step** and use `Slack Archiver.exe`, which has everything built in.
+
 ### Windows
 
 1. Go to **https://www.python.org/downloads/** and click the big yellow **Download Python** button.
@@ -122,12 +124,14 @@ account can see.
    **Download ZIP**. Open the downloaded ZIP and drag the folder inside it somewhere permanent, for example
    onto your **Desktop** (on Windows, use **Extract All** — don't run it from inside the ZIP).
 2. Open it and double-click:
-   - **Windows:** `Start Slack Archiver (Windows).bat`
+   - **Windows:** `Slack Archiver.exe` (no Python needed), or `Start Slack Archiver (Windows).bat` if you installed Python.
+     (The first time, Windows may say it "protected your PC", because the program isn't signed. Click
+     **More info** → **Run anyway**, or use the `.bat` file instead.)
    - **Mac:** `Start Slack Archiver (Mac).command`
      (The first time, Mac may say it "can't be opened". Right-click the file → **Open** → **Open**.
      See [Troubleshooting](#7-troubleshooting) if it says you don't have permission.)
 
-   The **first time**, a black/white text window appears and installs a few things (about a minute; needs
+   With the `.bat` or `.command` file, the **first time**, a black/white text window appears and installs a few things (about a minute; needs
    internet). After that, the Slack Archiver window opens. Later starts are quick.
 
 3. In the Slack Archiver window:
@@ -353,6 +357,7 @@ ORDER BY r.posted_at DESC;
 
 | File | What it is |
 |---|---|
+| `Slack Archiver.exe` | The program for Windows, with everything built in. `build_exe.bat` rebuilds it after a change |
 | `Start Slack Archiver (Windows).bat` / `(Mac).command` | Launchers: set up `.venv` on first run, then open the window |
 | `slack_archiver_gui.py` | The window |
 | `archiver.py` | Downloads from Slack into the database; command line |
