@@ -197,6 +197,9 @@ A few things to know:
 
 Once that works, you can delete the old folder, as long as your archive isn't inside it.
 
+If you update with `git pull` instead, close Slack Archiver first. Windows doesn't let git replace a program that is
+running, so the update would stop partway.
+
 **If your archive is from before December 31, 2026:** earlier versions could miss replies to messages that had none
 when they were archived, and could save an attachment incomplete if the connection dropped. The first update with
 the new version fetches incomplete attachments again. To recover missed replies on messages more than 30 days old,
