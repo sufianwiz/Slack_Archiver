@@ -25,6 +25,7 @@ import app_settings
 
 APP_DIR = os.path.dirname(os.path.abspath(__file__))
 README = os.path.join(APP_DIR, "README.md")
+ICON = os.path.join(APP_DIR, "icon.ico")
 TOKEN_HELP_URL = "https://api.slack.com/apps"
 DEFAULT_OUT = os.path.join(os.path.expanduser("~"), "Documents", "Slack Archive")
 
@@ -380,6 +381,11 @@ def main():
     if APP_DIR not in sys.path:
         sys.path.insert(0, APP_DIR)
     root = tk.Tk()
+    if sys.platform == "win32":
+        try:
+            root.iconbitmap(default=ICON)
+        except tk.TclError:  # only the picture is missing; the app works without it
+            pass
     try:
         import archiver  # noqa: F401  - fail early with a clear message if requirements are missing
         import viewer_builder  # noqa: F401
